@@ -3,7 +3,7 @@
 **Mata kuliah:** Information Security (Digital Certificates)
 **Nama / NRP:** ______________________
 
-> Catatan: tanda **[SCREENSHOT]** menandai tempat tangkapan layar dari instalasi sendiri.
+> Semua screenshot di folder [`screenshots/`](screenshots/) diambil dari instalasi lokal OpenXPKI v3.34.4 (Docker) pada 11 Desember 2026.
 
 ## Cara cepat (repo ini)
 ```bash
@@ -11,7 +11,7 @@ git clone https://github.com/jahhaza/OpenXPKI.git
 cd OpenXPKI
 bash scripts/setup.sh      # jalankan di WSL/Linux, Docker harus sudah menyala
 ```
-Script ini menjalankan langkah 2.2 sampai 3.1 sekaligus, termasuk perbaikan dari bagian *Masalah umum*. Kunci dan secret dibuat di komputer masing-masing dan tidak ikut di-commit. Setelah selesai, buka https://localhost:8443/openxpki/.
+Script ini menjalankan langkah 2.2 sampai 3.1 sekaligus, termasuk perbaikan dari bagian *Masalah umum*. Kunci dan secret dibuat di komputer masing-masing dan tidak ikut di-commit. Setelah selesai, buka https://localhost:8443/webui/index/.
 
 ---
 
@@ -21,8 +21,8 @@ OpenXPKI adalah perangkat lunak *open source* untuk membangun **Public Key Infra
 
 | Peran | Akun demo | Tugas |
 |---|---|---|
-| **CA (Certificate Authority) Operator** | `caop` | Memegang kunci CA, membuat Root CA dan Issuing CA, menerbitkan CRL |
-| **RA (Registration Authority) Operator** | `raop`, `rose`, `rob` | Memeriksa identitas pemohon, menyetujui atau menolak permintaan sertifikat, memproses pencabutan |
+| **CA (Certificate Authority) Operator** | `pkiadm` (CLI `oxi`) | Memegang kunci CA, membuat Root CA dan Issuing CA, menerbitkan CRL. Di Web UI demo, operasi CRL dijalankan operator lewat menu *PKI Operation* |
+| **RA (Registration Authority) Operator** | `rose` (Alice Group), `rob` (Bob Group) | Memeriksa identitas pemohon, menyetujui atau menolak permintaan sertifikat, memproses pencabutan |
 | **User** | `alice`, `bob` | Mengajukan sertifikat (CSR), mengunduh sertifikat, meminta pencabutan |
 
 Kata sandi semua akun demo pada konfigurasi contoh adalah `openxpki`.
@@ -74,10 +74,13 @@ Masukkan nilai tersebut ke entri `svault` di `openxpki-config/config.d/system/cr
 docker compose up -d web
 docker compose ps
 ```
-Ada empat container: `OpenXPKI_Database` (MariaDB), `OpenXPKI_Server`, `OpenXPKI_Client`, dan `OpenXPKI_WebUI`.
-**[SCREENSHOT: hasil `docker compose ps`]**
+Ada empat container: `OpenXPKI_Database` (MariaDB), `OpenXPKI_Server`, `OpenXPKI_Client`, dan `OpenXPKI_WebUI`. Semuanya harus berstatus *healthy*.
 
-Web UI tersedia di **https://localhost:8443/webui/index/**. Peringatan sertifikat di browser muncul karena TLS memakai sertifikat *dummy*; pilih *Advanced → Proceed*.
+![docker compose ps](screenshots/cli-01-docker-ps.png)
+
+Web UI tersedia di **https://localhost:8443/webui/index/**. Peringatan sertifikat di browser muncul karena TLS memakai sertifikat *dummy*; pilih *Advanced → Proceed*. Pilih realm **Demo CA**, metode login **Test Accounts**, lalu masukkan username dan password `openxpki`.
+
+![Login](screenshots/01-pilih-realm-login.jpg)
 
 ### 2.6 Masalah umum
 | Gejala | Penyebab dan solusi |
@@ -107,7 +110,9 @@ Skrip ini membuat:
 - **Data Vault** (token `datasafe`) untuk mengenkripsi data rahasia di database
 - Sertifikat untuk SCEP/EST (pendaftaran otomatis perangkat)
 
-**[SCREENSHOT: output sampleconfig.sh]**
+Hasilnya bisa dicek dengan `oxi token list --realm democa`: token penanda tangan `ca-signer-1` (Issuing CA) dan `ratoken-1` berstatus **ISSUED**, dan data vault memakai `svault`.
+
+![oxi token list](screenshots/cli-02-token-list.png)
 
 ### 3.2 Cara manual (pemahaman konsep)
 Pada instalasi sungguhan, kunci CA dibuat sendiri (misalnya dengan alat `clca` atau OpenSSL) lalu didaftarkan dengan perintah `oxi`:
@@ -123,11 +128,23 @@ oxi workflow create --realm democa --type crl_issuance           # terbitkan CRL
 Di Docker, jalankan perintah di atas dengan awalan `docker compose exec -u pkiadm server` (atau container `client`).
 
 ### 3.3 Tugas CA lewat Web UI
-1. Login sebagai `caop` / `openxpki` di realm **democa**.
-2. Lihat sertifikat CA di menu informasi CA (*CA certificates*): Root CA dan Issuing CA, beserta masa berlakunya.
-3. Terbitkan **CRL (Certificate Revocation List)** agar sertifikat yang dicabut diketahui publik, lalu lihat daftarnya di menu *Revocation lists*.
+Di konfigurasi demo v3.34, operasi CA di Web UI dijalankan oleh akun operator (`rose` atau `rob`) lewat menu **PKI Operation → CA/CRL operation**. Kunci CA sendiri tetap tersimpan di server (*token* `ca-signer-1`) dan tidak pernah keluar ke browser.
 
-**[SCREENSHOT: daftar sertifikat CA]** **[SCREENSHOT: CRL yang diterbitkan]**
+1. Buka **PKI Operation**. Bagian *CA/CRL operation* berisi **Issue a Certificate Revocation List (CRL)** dan **Publish CA/CRL**.
+
+   ![Menu PKI Operation](screenshots/15-ra-menu-pki-operation.jpg)
+
+2. Pilih **Issue a Certificate Revocation List (CRL)**, centang **Enforce creation**, lalu **Continue**.
+
+   ![Trigger CRL](screenshots/16-ca-trigger-crl.jpg)
+
+3. CRL baru diterbitkan oleh *OpenXPKI Issuing DUMMY CA*.
+
+   ![CRL issued](screenshots/17-ca-crl-issued.jpg)
+
+4. Buka **Information → CA Certificates** untuk melihat sertifikat Issuing CA beserta masa berlakunya (10 tahun).
+
+   ![CA Certificates](screenshots/18-ca-certificates.jpg)
 
 ---
 
@@ -135,16 +152,22 @@ Di Docker, jalankan perintah di atas dengan awalan `docker compose exec -u pkiad
 
 RA tidak memegang kunci CA. RA bertugas **memverifikasi** permintaan sebelum CA menandatanganinya.
 
-1. Login sebagai `raop` / `openxpki` (realm `democa`).
-2. Di beranda RA atau di *workflow search*, buka permintaan sertifikat yang statusnya menunggu persetujuan (misalnya milik `alice`).
-3. Periksa detail permintaan: *subject* (CN, O, email), SAN, profil (misalnya TLS Server atau User), panjang kunci, dan pemohonnya.
-4. Pilih **Approve** jika data benar. Sertifikat langsung diterbitkan oleh Issuing CA. Pilih **Reject** jika data salah atau mencurigakan.
-5. **Pencabutan:** buka permintaan pencabutan dari user, periksa alasannya (misalnya *keyCompromise*), lalu setujui. Sertifikat berstatus *REVOKED* dan akan tercantum di CRL berikutnya.
-6. **Pencarian:** gunakan *Certificate search* untuk melihat semua sertifikat beserta statusnya (valid, revoked, expired).
+1. Login sebagai `rose` / `openxpki` (RA Operator, realm `democa`). Halaman awal RA menampilkan status sistem: CRL, token enkripsi `svault`, dan versi 3.34.4. Menunya juga lebih lengkap daripada user: **PKI Operation**, **Workflow Search**, dan **Bulk Approve/Reject**.
 
-Catatan *tenant*: `rose` hanya melihat permintaan dari *Alice Group*, dan `rob` hanya dari *Bob Group*. `raop` melihat keduanya.
+   ![RA login](screenshots/11-ra-login-status-sistem.jpg)
 
-**[SCREENSHOT: daftar request pending]** **[SCREENSHOT: halaman approve]**
+2. Buka request yang menunggu persetujuan, misalnya milik `alice` (workflow #511, status *Policy Violation Pending*). Periksa *subject*, SAN, profil, data pemohon, dan alasan pengecualian kebijakan.
+
+   ![RA review](screenshots/12-ra-review-request.jpg)
+
+3. Pilih **Approve Request** jika data benar. Sertifikat langsung ditandatangani oleh Issuing CA dan statusnya menjadi **Certificate Issued**. Pilihan lainnya: **Reject Request**, **Put Request on Hold**, atau mengubah *subject* dan masa berlaku.
+
+   ![Certificate issued](screenshots/13-ra-certificate-issued.jpg)
+
+4. **Pencabutan:** permintaan dari **Request → Revoke certificate** juga diperiksa dan disetujui RA. Sertifikat menjadi *REVOKED* dan akan tercantum di CRL berikutnya (bagian 3.3).
+5. **Pencarian:** gunakan **Certificate Search** untuk melihat semua sertifikat beserta statusnya (valid, revoked, expired).
+
+Catatan *tenant*: `rose` hanya melihat permintaan dari *Alice Group*, dan `rob` hanya dari *Bob Group*.
 
 ---
 
@@ -153,34 +176,67 @@ Catatan *tenant*: `rose` hanya melihat permintaan dari *Alice Group*, dan `rob` 
 ### 5.1 Membuat CSR sendiri (disarankan, kunci privat tidak keluar dari komputer user)
 ```bash
 openssl req -new -newkey rsa:3072 -nodes -keyout alice.key -out alice.csr \
-  -subj "/CN=alice.example.local/O=Alice Group"
+  -subj "/CN=alice.example.org/O=Alice Group"
 ```
 
 ### 5.2 Mengajukan sertifikat
-1. Login sebagai `alice` / `openxpki`.
-2. Buka menu **Request → Request new certificate**.
-3. Pilih profil (misalnya *TLS Server* atau *User Authentication*).
-4. Pilih **Upload PKCS#10 (CSR)** lalu tempelkan isi `alice.csr`. Sebagai alternatif, biarkan server membuat kunci; kunci itu nanti diunduh sebagai PKCS#12 dengan kata sandi.
-5. Lengkapi data *subject* dan SAN, lalu kirim. Status menjadi **PENDING** sampai disetujui RA.
+1. Login sebagai `alice` / `openxpki`. Menu user hanya berisi **Request**, **Information**, **Certificate Search**, dan **Enrollment Workflow Search**.
 
-### 5.3 Mengunduh sertifikat
-Setelah RA menyetujui, buka permintaan tersebut, lalu unduh sertifikat dalam format **PEM / DER / PKCS#7 (chain) / PKCS#12**. Periksa hasilnya:
+   ![Alice home](screenshots/02-alice-home.jpg)
+
+2. Buka **Request → Request certificate**.
+
+   ![Menu Request](screenshots/03-alice-menu-request.jpg)
+
+3. Pilih profil, di sini **TLS/Web Server**.
+
+   ![Pilih profil](screenshots/04-alice-pilih-profil.jpg)
+
+4. Pilih **Upload CSR (PKCS10)**. Pilihan lainnya, **Generate Key on PKI**, membuat kunci di server.
+
+   ![Tipe request](screenshots/05-alice-pilih-tipe-request.jpg)
+
+5. Tempelkan isi `alice.csr`, lalu **Continue**.
+
+   ![Upload CSR](screenshots/06-alice-upload-csr.jpg)
+
+6. Periksa *hostname* (diambil otomatis dari CSR) dan isi informasi tambahan untuk RA.
+
+   ![Edit subject](screenshots/07-alice-edit-subject.jpg)
+   ![Info request](screenshots/08-alice-info-request.jpg)
+
+7. Periksa ringkasan request. Pengecekan DNS gagal karena `alice.example.org` hanya nama demo, jadi pilih **Submit with Policy Exception** dan isi alasannya.
+
+   ![Review request](screenshots/09-alice-review-request.jpg)
+
+8. Status request menjadi **Policy Violation Pending** sampai RA memeriksanya (bagian 4).
+
+   ![Pending](screenshots/10-alice-request-pending.jpg)
+
+### 5.3 Melihat dan mengunduh sertifikat
+Setelah RA menyetujui, klik sertifikat di halaman request untuk melihat detailnya: subject, SAN, serial, masa berlaku (1 tahun), status **Issued**, issuer, dan tautan unduh (PEM/DER).
+
+![Detail sertifikat](screenshots/14-detail-sertifikat-x509.jpg)
+
+Periksa hasilnya dengan OpenSSL, lalu verifikasi rantainya sampai Root CA:
 ```bash
-openssl x509 -in alice.crt -noout -text
+openssl x509 -in alice.crt -noout -subject -issuer -serial -dates -ext subjectAltName,keyUsage,extendedKeyUsage
+openssl verify -CAfile root.crt -untrusted issuing.crt alice.crt
 ```
-Perhatikan bagian *Issuer* (Issuing CA), *Validity*, *Subject*, *Public Key*, dan *Signature*. Ini adalah isi sertifikat X.509 sesuai materi kuliah: nama pemilik, kunci publik, tanggal kedaluwarsa, nama CA, nomor seri, dan tanda tangan CA.
+
+![openssl verify](screenshots/cli-03-openssl-verify.png)
+
+Isi sertifikat X.509 ini sesuai materi kuliah: nama pemilik (*subject*), kunci publik, tanggal kedaluwarsa (*notAfter*), nama CA (*issuer*), nomor seri, dan tanda tangan CA. Hasil `alice.crt: OK` membuktikan rantai kepercayaan **Root CA → Issuing CA → alice** valid.
 
 ### 5.4 Meminta pencabutan
-Buka menu **Request → Request revocation**, pilih sertifikat, lalu isi alasannya (misalnya *keyCompromise*). Permintaan ini kemudian diproses oleh RA (lihat bagian 4).
-
-**[SCREENSHOT: form request]** **[SCREENSHOT: sertifikat terbit]** **[SCREENSHOT: openssl x509 -text]**
+Buka menu **Request → Revoke certificate**, pilih sertifikat, lalu isi alasannya (misalnya *keyCompromise*). Permintaan ini kemudian diproses oleh RA (lihat bagian 4).
 
 ---
 
 ## 6. Ringkasan alur end-to-end
 
 ```
-User (alice)        RA (raop)              CA (Issuing CA)       Publik
+User (alice)        RA (rose)              CA (Issuing CA)       Publik
   |-- CSR ------------>|                        |                   |
   |                    |-- verifikasi, approve ->|                   |
   |<------------- sertifikat X.509 ditandatangani CA                |
@@ -192,5 +248,5 @@ OpenXPKI memisahkan tanggung jawab sesuai konsep PKI: **CA** memegang dan memaka
 
 ## Referensi
 - https://github.com/openxpki/openxpki-docker
-- https://github.com/openxpki/openxpki-config (branch `community`, QUICKSTART.md)
+- https://github.com/openxpki/openxpki-config (tag `v3.34.0`, QUICKSTART.md)
 - Materi kuliah *09 - Digital Certificates*, Baskoro Adi Pratomo, ITS

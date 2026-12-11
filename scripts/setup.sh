@@ -48,4 +48,4 @@ SQL
 # 6. Hierarki CA contoh (Root CA, Issuing CA, Data Vault, CRL pertama)
 docker compose exec -u pkiadm server /bin/bash /etc/openxpki/contrib/sampleconfig.sh
 
-echo "Selesai. Buka https://localhost:8443/openxpki/  (login: alice / raop / caop, password: openxpki)"
+echo "Selesai. Buka https://localhost:8443/webui/index/  (realm Demo CA, login Test Accounts: alice / rose, password: openxpki)"
