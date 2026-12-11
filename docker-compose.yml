@@ -1,0 +1,123 @@
+x-base-image: &base-image
+  image: whiterabbitsecurity/openxpki3:3.34
+
+services:
+  db:
+#    restart: always
+    container_name: OpenXPKI_Database
+    restart: unless-stopped
+    image: mariadb:11.4
+    command: --default-authentication-plugin=mysql_native_password
+    user: mysql:mysql
+    volumes:
+      - openxpkidb:/var/lib/mysql
+      - openxpkidbsocket:/var/run/mysqld/
+      - ./openxpki-config/contrib/sql/mariadb-backend-schema.sql:/docker-entrypoint-initdb.d/01-backend-schema.sql
+      - ./openxpki-config/contrib/sql/mariadb-frontend-schema.sql:/docker-entrypoint-initdb.d/02-frontend-schema.sql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 60s
+      retries: 20
+    environment:
+      MYSQL_DATABASE: openxpki
+      MYSQL_USER: openxpki
+      MYSQL_PASSWORD: openxpki
+      MYSQL_ROOT_PASSWORD: topsecret
+
+  server:
+    << : *base-image
+    container_name: OpenXPKI_Server
+    restart: unless-stopped
+    command: /usr/bin/openxpkictl start server --nd
+    user: openxpki:openxpki
+    group_add:
+     - openxpkiclient
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./openxpki-config:/etc/openxpki
+      - ./config/client.key:/home/pkiadm/.oxi/client.key
+      - openxpkilog:/var/log/openxpki
+      - openxpkisocket:/run/openxpkid
+      - openxpkidbsocket:/var/run/mysqld/
+      - openxpkidownload:/var/www/download
+      # this will not work on all OS
+      - "/etc/timezone:/etc/timezone:ro"
+      - "/etc/localtime:/etc/localtime:ro"
+    healthcheck:
+      test: /usr/bin/openxpkictl status server
+      interval: 15s
+      timeout: 60s
+      retries: 20
+    depends_on:
+      db:
+        condition: service_healthy
+
+  client:
+    << : *base-image
+    container_name: OpenXPKI_Client
+    restart: unless-stopped
+    image: whiterabbitsecurity/openxpki3
+    command: /usr/bin/openxpkictl start client --nd
+    user: openxpkiclient:openxpkiclient
+    group_add:
+     - www-data
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./openxpki-config/client.d:/etc/openxpki/client.d
+      - openxpkilogui:/var/log/openxpki-client
+      - openxpkisocket:/run/openxpkid
+      - openxpkiclientsocket:/run/openxpki-clientd
+      - openxpkidbsocket:/var/run/mysqld/
+    healthcheck:
+      test: /usr/bin/openxpkictl status client
+      interval: 15s
+      timeout: 60s
+      retries: 20
+    depends_on:
+      server:
+        condition: service_healthy
+
+  web: &web-apache
+    << : *base-image
+    container_name: OpenXPKI_WebUI
+    restart: unless-stopped
+    command: /usr/bin/start-webserver apache
+    ports:
+      - "8080:80/tcp"
+      - "8443:443/tcp"
+    volumes:
+      - ./openxpki-config/contrib/apache2-openxpki-site.conf:/etc/apache2/sites-enabled/openxpki.conf
+      - ./openxpki-config/tls/:/etc/openxpki/tls/
+      - openxpkiclientsocket:/run/openxpki-clientd
+      - openxpkidownload:/var/www/download:ro
+    healthcheck:
+      test: wget -q http://localhost/healthcheck/ping
+      interval: 15s
+      timeout: 60s
+      retries: 20
+    depends_on:
+      client:
+        condition: service_healthy
+
+  web-nginx:
+    << : *web-apache
+    container_name: OpenXPKI_WebUI_nginx
+    restart: unless-stopped
+    command: /usr/bin/start-webserver nginx
+    volumes:
+      - ./openxpki-config/contrib/nginx-openxpki-site:/etc/nginx/sites-enabled/openxpki
+      - ./openxpki-config/tls/:/etc/openxpki/tls/
+      - openxpkiclientsocket:/run/openxpki-clientd
+      - openxpkidownload:/var/www/download:ro
+
+volumes:
+  openxpkidb:
+  openxpkisocket:
+  openxpkiclientsocket:
+  openxpkidbsocket:
+  openxpkilog:
+  openxpkilogui:
+  openxpkidownload:

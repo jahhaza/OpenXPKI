@@ -1,0 +1,11 @@
+# Konfigurasi OpenXPKI di-clone oleh scripts/setup.sh dan berisi kunci lokal
+openxpki-config/
+
+# Kunci dan secret lokal
+config/
+*.key
+*.pem
+*.p12
+*.pfx
+svault-key.txt
+.env
